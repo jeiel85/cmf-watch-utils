@@ -8,6 +8,7 @@
 """
 import os
 import sys
+import webbrowser
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
@@ -18,6 +19,8 @@ from . import theme
 
 PREVIEW_SIZE = 236
 RIGHT_W = 300
+APP_NAME = "CMF Dial"
+FMC_STORE_URL = "https://fmc.tools"
 
 
 def _resource(rel):
@@ -42,7 +45,7 @@ class View:
         self.on_delete = None
         self.on_select_dial = None
 
-        root.title("CMF 워치페이스 설치기")
+        root.title(APP_NAME)
         root.minsize(760, 660)
         self._build()
         self.set_preview(None)
@@ -91,7 +94,7 @@ class View:
             ttk.Label(head, image=self._header_photo).pack(side="left", padx=(0, 12))
         except Exception:
             pass
-        ttk.Label(head, text="CMF 워치페이스 설치기", style="Title.TLabel").pack(
+        ttk.Label(head, text=APP_NAME, style="Title.TLabel").pack(
             side="left", anchor="center")
 
     def _build_connbar(self, outer):
@@ -140,6 +143,18 @@ class View:
         self.preview.pack(expand=True)
         self.prev_cap = ttk.Label(col, style="Muted.TLabel", anchor="center", text="")
         self.prev_cap.pack(fill="x", pady=(6, 12))
+
+        # 페이스 받는 곳 안내: FMC 스토어 링크 + "받은 .bin 을 아래에서 선택" 흐름
+        self.link = ttk.Label(col, text="FMC 스토어에서 페이스 받기  ↗",
+                              foreground=theme.ACCENT, cursor="hand2",
+                              anchor="center", font=("Segoe UI", 9, "underline"))
+        self.link.pack(fill="x")
+        self.link.bind("<Button-1>", lambda e: self._open_url(FMC_STORE_URL))
+        self.link.bind("<Enter>", lambda e: self.link.configure(foreground=theme.ACCENT_HOVER))
+        self.link.bind("<Leave>", lambda e: self.link.configure(foreground=theme.ACCENT))
+        ttk.Label(col, style="Muted.TLabel", anchor="center",
+                  text="받은 .bin 파일을 아래에서 선택해 설치하세요",
+                  wraplength=RIGHT_W - 8).pack(fill="x", pady=(4, 12))
 
         ttk.Button(col, text=".bin 파일 선택",
                    command=lambda: self._fire(self.on_pick)).pack(fill="x")
@@ -228,6 +243,13 @@ class View:
     def _fire(cb):
         if cb:
             cb()
+
+    @staticmethod
+    def _open_url(url):
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
 
     def set_devices(self, devices):
         self._devices = devices or []

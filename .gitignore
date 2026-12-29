@@ -58,8 +58,10 @@ faces/*.bin
 !faces/README.md
 
 # PyInstaller (build/ · dist/ 는 위에서 이미 무시)
+/CMFDial.spec
 /CMFWatchInstaller.spec
-# GUI 캡처·미리보기 테스트 산출물
+# GUI 캡처·미리보기·디자인 테스트 산출물
 /_window_check*.png
 /_prev*.png
 /_*.png
+/_*.bin
