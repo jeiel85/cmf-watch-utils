@@ -3,6 +3,7 @@
 느리고 비동기인 BLE 작업은 워커 스레드의 asyncio 루프에서 돌리고, 결과·로그·진행률은
 큐를 통해 Tk 메인 스레드로 넘겨(스레드 안전) 화면을 갱신한다.
 """
+import os
 import queue
 import asyncio
 import threading
@@ -47,6 +48,7 @@ class Controller:
         v.on_install_append = lambda: self.install(append=True)
         v.on_install_replace = lambda: self.install(append=False)
         v.on_delete = self.delete
+        v.on_select_dial = self.select_dial
 
         self.v.root.after(100, self._pump)
 
@@ -82,9 +84,9 @@ class Controller:
             def ui():
                 self._busy(False, "준비됨")
                 if err:
-                    self.v.log(f"[실패] {err}", "err")
+                    self.v.log(f"실패: {err}", "err")
                     if "0x0A" in str(err) or "0A rejected" in str(err):
-                        self.v.log("힌트: 빈 칸이 없을 수 있습니다. 목록에서 슬롯을 골라 '덮어쓰기'로 설치하세요.", "warn")
+                        self.v.log("빈 칸 없음 — 슬롯을 골라 덮어쓰기", "warn")
                     return
                 on_ok(res)
             self._post(ui)
@@ -93,28 +95,24 @@ class Controller:
 
     # ---- 핸들러 ----
     def scan(self):
-        self.v.log("기기 스캔 시작… (약 10초)")
-
         def ok(res):
             self.v.set_devices(res)
             if res:
-                self.v.log(f"CMF 워치 {len(res)}대 발견.", "ok")
+                self.v.log(f"워치 {len(res)}대", "ok")
             else:
-                self.v.log("CMF 워치를 못 찾았습니다. Nothing X 를 닫고 워치를 깨웠는지 확인하세요.", "warn")
+                self.v.log("워치를 찾지 못함", "warn")
 
         self._run(model.scan(10.0), ok, "스캔 중…")
 
     def refresh(self):
-        self.v.log("워치에 연결해 설치된 페이스를 읽습니다…")
-
         def ok(res):
             self.v.set_dials(res)
             if res:
-                self.v.log(f"페이스 {len(res['ids'])}개. 덮어쓰기/삭제하려면 위 목록에서 슬롯을 고르세요.")
+                self.v.log(f"페이스 {len(res['ids'])}개", "ok")
             else:
-                self.v.log("설치 목록(0xA055)을 못 받았습니다.", "warn")
+                self.v.log("목록을 받지 못함", "warn")
 
-        self._run(model.dials(self.v.selected_address()), ok, "연결·목록 읽는 중…")
+        self._run(model.dials(self.v.selected_address()), ok, "읽는 중…")
 
     def pick(self):
         p = self.v.ask_open_file()
@@ -122,9 +120,7 @@ class Controller:
             return
         self.file = p
         self.v.set_file(p)
-        self.v.log(f"파일 선택: {p}")
-        # 미리보기 렌더는 워커 스레드에서(디코딩이 UI 를 막지 않도록)
-        self.v.set_preview(None)
+        self.v.set_preview(None, "")
 
         async def _render():
             return model.render_preview(p)
@@ -132,13 +128,26 @@ class Controller:
         def cb(img, err):
             def ui():
                 if err:
-                    self.v.log(f"[미리보기 불가] {err}", "warn")
-                    self.v.set_preview(None)
+                    self.v.log(f"미리보기 실패: {err}", "warn")
+                    self.v.set_preview(None, "미리보기 불가")
                 else:
-                    self.v.set_preview(img)
+                    self.v.set_preview(img, os.path.basename(p))
             self._post(ui)
 
         self.worker.submit(_render(), cb)
+
+    def select_dial(self):
+        """슬롯 선택 시: 이 앱으로 설치해 캐시된 썸네일이 있으면 미리보기."""
+        if self.busy:
+            return
+        d = self.v.selected_dial()
+        if d is None:
+            return
+        img = model.cached_thumbnail(d)
+        if img is not None:
+            self.v.set_preview(img, f"0x{d:08x}")
+        else:
+            self.v.set_preview(None, "원본 없음")
 
     def install(self, append):
         if self.busy:
@@ -153,14 +162,11 @@ class Controller:
             if d is None:
                 self.v.warn("슬롯 미선택", "덮어쓸 슬롯을 목록에서 고르세요.")
                 return
-            if not self.v.confirm("확인",
-                                  f"슬롯 {d} (0x{d:08x}) 을 덮어씁니다.\n그 자리의 기본 페이스는 "
-                                  "Nothing X 갤러리에서 다시 받을 수 있습니다. 계속할까요?"):
+            if not self.v.confirm("덮어쓰기", f"슬롯 {d} (0x{d:08x})을 덮어쓸까요?"):
                 return
             old_id = d
 
         self.v.set_progress(0)
-        self.v.log(f"설치 시작: ({'빈 칸' if append else f'슬롯 {old_id} 덮어쓰기'})")
 
         def progress(sent, total, pct):
             self._post(lambda: self.v.set_progress(pct))
@@ -168,10 +174,12 @@ class Controller:
         def ok(res):
             if res and res["code"] == 1:
                 self.v.set_progress(100)
-                self.v.log(f"✅ 설치 완료: {res['name']}  ({res['sent']}/{res['total']} bytes)", "ok")
+                self.v.log(f"설치됨: {res['name']}", "ok")
+                # 설치된 슬롯 미리보기용 썸네일 캐시(dial id ← 설치 결과)
+                model.cache_thumbnail(self.file, res["new_id"])
                 self.refresh()
             else:
-                self.v.log(f"[설치 실패] 코드 {res}", "err")
+                self.v.log(f"설치 실패: {res}", "err")
 
         self._run(model.install(self.v.selected_address(), self.file, old_id, progress),
                   ok, "설치 중…")
@@ -184,18 +192,16 @@ class Controller:
             self.v.warn("슬롯 미선택", "삭제할 슬롯을 목록에서 고르세요.")
             return
         if not self.file:
-            self.v.warn("채움 파일 필요", "삭제는 전송 채움용 .bin 이 필요합니다. 아무 .bin 이나 선택하세요.")
+            self.v.warn("파일 필요", "전송 채움용 .bin 을 하나 선택하세요.")
             return
-        if not self.v.confirm("삭제 확인", f"슬롯 {d} (0x{d:08x}) 페이스를 삭제합니다. 계속할까요?"):
+        if not self.v.confirm("삭제", f"슬롯 {d} (0x{d:08x})을 삭제할까요?"):
             return
-
-        self.v.log(f"삭제 시작: 슬롯 {d} (0x{d:08x})")
 
         def ok(res):
             if res and res["code"] == 1:
-                self.v.log(f"✅ 삭제 완료: 슬롯 {d}", "ok")
+                self.v.log(f"삭제됨: 슬롯 {d}", "ok")
                 self.refresh()
             else:
-                self.v.log(f"[삭제 실패] 코드 {res}", "err")
+                self.v.log(f"삭제 실패: {res}", "err")
 
         self._run(model.delete(self.v.selected_address(), self.file, d), ok, "삭제 중…")

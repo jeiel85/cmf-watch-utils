@@ -3,12 +3,34 @@
 BLE 프로토콜은 전부 기존 cmf_watch_utils 를, 워치페이스 렌더는 fwkit.wfdl 을 재사용한다.
 여기서는 UI 가 쓰기 좋은 형태(값/PIL 이미지)로 감싸기만 한다.
 """
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from cmf_watch_utils import cmf_watch as cw  # noqa: E402
+
+# 인증 상태(.watch_state.json)를 고정된 사용자 데이터 폴더에 저장한다.
+# 기본 경로는 모듈 위치 기준이라, exe 로 빌드하면 임시폴더가 되어 매 실행 초기화된다.
+# %LOCALAPPDATA%\CMFWatch 로 고정하면 실행 방식과 무관하게 유지된다(터치 없이도 재연결은
+# 되지만, 저장돼 있으면 더 빠르다).
+try:
+    _data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "CMFWatch"
+    _data_dir.mkdir(parents=True, exist_ok=True)
+    cw.STATE_PATH = str(_data_dir / ".watch_state.json")
+except Exception:
+    _data_dir = None
+
+# 설치한 face 의 미리보기 썸네일 캐시 폴더. 워치는 설치된 face 의 원본 .bin 을 되돌려주지
+# 않으므로(다운로드 명령 없음), 이 앱으로 설치할 때 dial id 로 썸네일을 저장해 두고 슬롯
+# 선택 시 보여준다. 기본 내장 face 는 원본이 없어 미리보기 불가.
+try:
+    THUMB_DIR = (_data_dir / "thumbs") if _data_dir else None
+    if THUMB_DIR:
+        THUMB_DIR.mkdir(parents=True, exist_ok=True)
+except Exception:
+    THUMB_DIR = None
 
 # ensure_session 이 참조하는 최소 네임스페이스(저장된 authkey 로 재연결, 없으면 pair)
 _ARGS = SimpleNamespace(repair=False)
@@ -78,7 +100,7 @@ def render_preview(path, size=220):
     나오면 그건 AOD(상시표시) 배경이므로 메인 미리보기에서는 제외한다.
     """
     from fwkit import wfdl
-    from PIL import Image
+    from PIL import Image, ImageDraw
     w = wfdl.parse(open(path, "rb").read())
     dims = [(i, r.w, r.h) for i, r in enumerate(w.resources)]
     if not dims:
@@ -101,4 +123,30 @@ def render_preview(path, size=220):
                                       (base.height - dh2) // 2))
     out = base.convert("RGB")
     out.thumbnail((size, size))
+    # 워치는 둥근 화면이므로 원형 마스크로 모서리를 투명 처리(미리보기 톤 통일)
+    out = out.convert("RGBA")
+    mask = Image.new("L", out.size, 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, out.size[0] - 1, out.size[1] - 1], fill=255)
+    out.putalpha(mask)
     return out
+
+
+def cache_thumbnail(src_bin_path, dial_id):
+    """설치 성공 시 호출: 그 .bin 의 썸네일을 dial id 로 저장(설치된 페이스 미리보기용)."""
+    if not THUMB_DIR:
+        return
+    try:
+        render_preview(src_bin_path).save(THUMB_DIR / f"{int(dial_id)}.png")
+    except Exception:
+        pass
+
+
+def cached_thumbnail(dial_id):
+    """dial id 로 저장된 썸네일을 PIL 이미지로 반환, 없으면 None."""
+    if not THUMB_DIR:
+        return None
+    p = THUMB_DIR / f"{int(dial_id)}.png"
+    if p.exists():
+        from PIL import Image
+        return Image.open(p).convert("RGBA")
+    return None
