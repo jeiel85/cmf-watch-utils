@@ -13,11 +13,12 @@ import tkinter as tk  # noqa: E402
 from gui import theme  # noqa: E402  (sv-ttk 는 가벼움)
 
 
-def _selftest(root):
+def _selftest(root, scan=True):
     """빌드 검증용: 모든 의존성(sv-ttk·PIL·fwkit·bleak/winrt)이 실제로 로드되는지 확인.
 
     결과를 %TEMP%\\cmf_selftest.txt 에 적고 종료 코드로도 알린다(windowed exe 는 콘솔이
     없어 print 가 안 보이므로). GUI 구성 + 워치페이스 디코더 + BLE 스택(짧은 스캔)까지 점검.
+    scan=False(--no-scan)면 BLE 스택은 로드만 하고 워치를 검색하지 않는다.
     """
     import tempfile
     from gui.view import View
@@ -27,6 +28,12 @@ def _selftest(root):
         root.withdraw()
         import fwkit.wfdl  # noqa: F401  (미리보기 디코더 번들 확인)
         from PIL import Image  # noqa: F401
+        from gui import model
+        if not scan:
+            async def _load_only(*_):
+                model.cw.BleakScanner(lambda device, adv: None)
+                return []
+            model.scan = _load_only
         view = View(root)
         Controller(view)
         root.update()
@@ -35,7 +42,6 @@ def _selftest(root):
         # (메인 GUI 스레드는 STA 라 WinRT 비동기 콜백이 동작하지 않는다)
         import asyncio
         import threading
-        from gui import model
         err = {}
 
         def _bg():
@@ -68,7 +74,7 @@ def main(argv=None):
     theme.apply(root)
 
     if "--selftest" in argv:
-        sys.exit(_selftest(root))
+        sys.exit(_selftest(root, scan="--no-scan" not in argv))
 
     from gui.view import View
     view = View(root)

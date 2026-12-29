@@ -23,7 +23,9 @@ $desktop = [Environment]::GetFolderPath('Desktop')
 Get-ChildItem $desktop -Filter 'CMF*.lnk' -ErrorAction SilentlyContinue |
   Where-Object { $_.Name -ne 'CMF Dial.lnk' } | Remove-Item -Force -ErrorAction SilentlyContinue
 
-$lnk = Join-Path $desktop 'CMF Dial.lnk'
+$apps = Join-Path $desktop 'Apps'
+New-Item -ItemType Directory -Force -Path $apps | Out-Null
+$lnk = Join-Path $apps 'CMF Dial.lnk'
 $ws = New-Object -ComObject WScript.Shell
 $sc = $ws.CreateShortcut($lnk)
 $sc.TargetPath = $exe

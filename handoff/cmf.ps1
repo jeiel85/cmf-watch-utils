@@ -15,21 +15,24 @@ param(
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 Set-Location (Split-Path $PSScriptRoot -Parent)   # 저장소 루트
-$py = @('-m', 'uv', 'run', 'python', 'tools/cmf_watch.py')
+function Invoke-Uv {
+  if (Get-Command uv -ErrorAction SilentlyContinue) { uv @args } else { python -m uv @args }
+}
+$py = @('run', 'python', 'tools/cmf_watch.py')
 
 switch ($cmd) {
-  'gui'     { python -m uv run python tools/install_gui.py }
-  'scan'    { python @py scan }
-  'pair'    { python @py pair }
-  'dials'   { python @py wf-dials }
+  'gui'     { Invoke-Uv run python tools/install_gui.py }
+  'scan'    { Invoke-Uv @py scan }
+  'pair'    { Invoke-Uv @py pair }
+  'dials'   { Invoke-Uv @py wf-dials }
   'install' {
     if (-not $a) { Write-Host 'install <bin> [old-id]  — .bin 파일을 지정하세요'; break }
     $old = if ($b) { "$b" } else { '0' }
-    python @py wf-flash --file $a --old-id $old
+    Invoke-Uv @py wf-flash --file $a --old-id $old
   }
   'delete'  {
     if (-not $a) { Write-Host 'delete <id>  — wf-dials의 dial id를 지정하세요'; break }
-    python @py wf-delete --old-id $a
+    Invoke-Uv @py wf-delete --old-id $a
   }
   default   { Write-Host 'usage: cmf.ps1 gui | scan | pair | dials | install <bin> [old-id] | delete <id>' }
 }

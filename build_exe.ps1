@@ -6,13 +6,18 @@
 # 결과: dist\CMFDial\CMFDial.exe  (+ _internal\)
 # 실행:  powershell -ExecutionPolicy Bypass -File build_exe.ps1
 # 검증:  dist\CMFDial\CMFDial.exe --selftest   (종료코드 0 이면 정상)
+#        워치 검색 없이 점검하려면 --selftest --no-scan
 #
 # 설치 배치·바로가기는 deploy_exe.ps1 참고.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:PYTHONUTF8 = '1'
 
-python -m uv run pyinstaller --noconfirm --onedir --windowed `
+function Invoke-Uv {
+  if (Get-Command uv -ErrorAction SilentlyContinue) { uv @args } else { python -m uv @args }
+}
+
+Invoke-Uv run pyinstaller --noconfirm --onedir --windowed `
   --name CMFDial `
   --icon assets/icon.ico `
   --add-data "assets/icon.png;assets" `
@@ -21,5 +26,6 @@ python -m uv run pyinstaller --noconfirm --onedir --windowed `
   --collect-all sv_ttk --collect-all winrt --collect-all bleak `
   --collect-submodules cmf_watch_utils --collect-submodules fwkit `
   tools/install_gui.py
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed: exit code $LASTEXITCODE" }
 
 Write-Host "`n완료: dist\CMFDial\CMFDial.exe"
