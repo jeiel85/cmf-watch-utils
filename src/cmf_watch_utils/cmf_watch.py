@@ -135,19 +135,33 @@ def matches_name(name, prefixes):
 def parse_a055(payload):
     """Split a decrypted 0xA055 installed-dial list into header fields and dial ids.
 
-    Header bytes: [0] unknown, [1] unknown (changed to the new dial's index after an
-    append on Watch 3 Pro), [2] listed dial count, [3] capacity per the watch.
+    Header bytes: [0] unknown, [1] index of the dial on screen, [2] listed dial count,
+    [3] table size. "entries" keeps the photo dial (0xFFFFFFFF) that "ids" leaves out,
+    so the active index applies to "entries"; "active" is the id it points at.
     """
     if len(payload) < 4:
         raise ValueError(f"0xA055 payload too short: {len(payload)} bytes")
     header = payload[:4]
-    ids = []
-    for off in range(4, len(payload) - 3, 4):
-        value = struct.unpack_from("<I", payload, off)[0]
-        if value != 0xFFFFFFFF:
-            ids.append(value)
+    entries = [struct.unpack_from("<I", payload, off)[0]
+               for off in range(4, len(payload) - 3, 4)]
+    ids = [value for value in entries if value != 0xFFFFFFFF]
+    active = entries[header[1]] if header[1] < len(entries) else None
     return {"header": header, "byte1": header[1], "count": header[2],
-            "capacity": header[3], "ids": ids}
+            "capacity": header[3], "ids": ids, "entries": entries, "active": active}
+
+
+def build_dial_set(entries, active_id):
+    """0x9055 set payload: 01, active index, count, 00, then u32 LE ids.
+
+    The watch drops every dial that is not in the list, so entries must be the complete
+    list it reported. A list of 10 entries may be cut and is refused.
+    """
+    if len(entries) >= 10:
+        raise ValueError("dial list may be cut; refusing to set it")
+    if active_id not in entries:
+        raise ValueError(f"dial {active_id} is not installed")
+    return (bytes([1, entries.index(active_id), len(entries), 0])
+            + b"".join(struct.pack("<I", i) for i in entries))
 
 
 def to_int(text):
@@ -347,7 +361,11 @@ class Watch:
     async def reconnect(self, authkey):
         self.authkey = authkey
         self.key = authkey
-        await self.send(0xFFFF, 0x8049, b"\xa5" + b"CMF Watch Pro 2", expect=0x0049)
+        start = len(self.seen)
+        await self.send(0xFFFF, 0x8049, b"\xa5" + b"CMF Watch Pro 2", expect=None)
+        replies = {c2 for _, c2, _ in self.seen[start:]}
+        if 0xA061 in replies and 0x0049 not in replies:
+            raise SystemExit("stored authkey rejected by the watch")
         nonce = None
         for _ in range(3):
             r = await self.send(0xFFFF, 0x804B, b"\xa5", expect=0x004C, timeout=4.0)
@@ -414,6 +432,28 @@ class Watch:
         await self.send(0xFFFF, 0x804D, b"\xa5", expect=0x0004, timeout=4.0)
         await self.send(0xFFFF, 0x8004, struct.pack(">ii", int(time.time()), local_utc_offset_ms()), expect=None, timeout=3.0)
         return True
+
+    async def wf_dials(self):
+        """Ask for the installed-dial list (see parse_a055)."""
+        for _ in range(5):
+            frames = await self.send(0xFFFF, 0x9055, b"\x00", expect=0xA055)
+            lists = [b for _, c2, b in frames if c2 == 0xA055 and len(b) >= 4]
+            if lists and lists[-1][2]:
+                return parse_a055(lists[-1])
+            await asyncio.sleep(1.0)
+        raise RuntimeError("no dial list from the watch")
+
+    async def wf_set_active(self, dial_id):
+        """Show an installed dial. Returns the list re-read from the watch."""
+        before = await self.wf_dials()
+        if len(before["entries"]) != before["count"]:
+            raise RuntimeError("incomplete dial list; not sending it back")
+        await self.send(0xFFFF, 0x9055, build_dial_set(before["entries"], dial_id),
+                        expect=0xA055)
+        after = await self.wf_dials()
+        if after["entries"] != before["entries"] or after["active"] != dial_id:
+            raise RuntimeError("the watch did not switch to the requested dial")
+        return after
 
     @staticmethod
     def wf_validate(data):

@@ -1,8 +1,11 @@
+import asyncio
 import struct
 import unittest
 
 from cmf_watch_utils.cmf_watch import (
     DEFAULT_NAME_PREFIX,
+    Watch,
+    build_dial_set,
     matches_name,
     parse_a055,
     wf_same_id_warning,
@@ -16,6 +19,64 @@ class NameMatchTests(unittest.TestCase):
         self.assertTrue(matches_name("CMF Watch 3 Pro-1A2B", DEFAULT_NAME_PREFIX))
         self.assertFalse(matches_name("Some Door Lock", DEFAULT_NAME_PREFIX))
         self.assertFalse(matches_name(None, DEFAULT_NAME_PREFIX))
+
+
+class FakeWatch(Watch):
+    """Answers send() from a scripted function instead of a radio."""
+
+    def __init__(self, answer):
+        super().__init__(verbose=False)
+        self.answer, self.sent = answer, []
+
+    async def send(self, cmd1, cmd2, payload=b"", **_):
+        self.sent.append((cmd2, payload))
+        frames = self.answer(cmd2, payload)
+        self.seen.extend(frames)
+        return frames
+
+
+class DialSetTests(unittest.TestCase):
+    PHOTO = 0xFFFFFFFF
+
+    def watch(self, entries, active, obey=True):
+        state = {"active": active}
+
+        def answer(_cmd2, payload):
+            if payload == b"\x00":
+                body = bytes([1, state["active"], len(entries), 7]) + b"".join(
+                    struct.pack("<I", i) for i in entries)
+                return [(0xFFFF, 0xA055, body)]
+            if obey:
+                state["active"] = payload[1]
+            return [(0xFFFF, 0xA055, b"\x00")]
+
+        return FakeWatch(answer)
+
+    def test_payload_layout(self):
+        self.assertEqual(build_dial_set([376, 292], 292).hex(), "01010200" "78010000" "24010000")
+
+    def test_refuses_missing_dial_and_possibly_cut_list(self):
+        with self.assertRaises(ValueError):
+            build_dial_set([1, 2], 3)
+        with self.assertRaises(ValueError):
+            build_dial_set(list(range(10)), 3)
+
+    def test_switch_sends_back_every_entry_including_photo_dial(self):
+        w = self.watch([376, self.PHOTO, 292], 0)
+        after = asyncio.run(w.wf_set_active(292))
+        self.assertEqual(after["active"], 292)
+        self.assertEqual(w.sent[1][1], build_dial_set([376, self.PHOTO, 292], 292))
+
+    def test_switch_that_did_not_happen_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            asyncio.run(self.watch([376, 292], 0, obey=False).wf_set_active(292))
+
+
+class ReconnectTests(unittest.TestCase):
+    def test_rejected_authkey_is_reported(self):
+        w = FakeWatch(lambda *_: [(0xFFFF, 0xA061, b"")])
+        with self.assertRaisesRegex(SystemExit, "rejected"):
+            asyncio.run(w.reconnect(bytes(16)))
 
 
 class A055Tests(unittest.TestCase):

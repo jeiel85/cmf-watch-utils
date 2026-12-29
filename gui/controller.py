@@ -49,6 +49,7 @@ class Controller:
         v.on_install_replace = lambda: self.install(append=False)
         v.on_delete = self.delete
         v.on_select_dial = self.select_dial
+        v.on_set_active = self.set_active
 
         self.v.root.after(100, self._pump)
         self.v.root.after(500, self.scan)  # 실행하면 자동으로 스캔 → 잡히면 자동 연결
@@ -160,6 +161,21 @@ class Controller:
             self.v.set_preview(img, f"0x{d:08x}")
         else:
             self.v.set_preview(None, "원본 없음")
+
+    def set_active(self):
+        """선택한 슬롯의 페이스를 워치 화면에 표시한다."""
+        if self.busy:
+            return
+        d = self.v.selected_dial()
+        if d is None:
+            self.v.warn("슬롯 미선택", "표시할 페이스를 목록에서 고르세요.")
+            return
+
+        def ok(res):
+            self.v.set_dials(res)
+            self.v.log(f"표시 중: 0x{d:08x}", "ok")
+
+        self._run(model.set_active(self.v.selected_address(), d), ok, "페이스 바꾸는 중…")
 
     def install(self, append):
         if self.busy:

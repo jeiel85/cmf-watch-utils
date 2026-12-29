@@ -44,6 +44,7 @@ class View:
         self.on_install_replace = None
         self.on_delete = None
         self.on_select_dial = None
+        self.on_set_active = None
 
         root.title(APP_NAME)
         root.minsize(760, 660)
@@ -83,7 +84,8 @@ class View:
         self._build_right(outer)
         self._build_footer(outer)
 
-        self._ttk_btns = [self.btn_scan, self.btn_refresh, self.btn_replace, self.btn_delete]
+        self._ttk_btns = [self.btn_scan, self.btn_refresh, self.btn_active,
+                          self.btn_replace, self.btn_delete]
 
     def _build_header(self, outer):
         head = ttk.Frame(outer)
@@ -115,11 +117,12 @@ class View:
         card.grid(row=2, column=0, sticky="nsew", padx=(0, 12))
         card.rowconfigure(0, weight=1)
         card.columnconfigure(0, weight=1)
-        self.tree = ttk.Treeview(card, columns=("idx", "hex", "dec"),
+        self.tree = ttk.Treeview(card, columns=("idx", "hex", "dec", "state"),
                                  show="headings", selectmode="browse")
         for col, head, w, anc in (("idx", "#", 40, "center"),
                                   ("hex", "dial id (hex)", 150, "center"),
-                                  ("dec", "dial id (dec)", 150, "center")):
+                                  ("dec", "dial id (dec)", 130, "center"),
+                                  ("state", "상태", 80, "center")):
             self.tree.heading(col, text=head)
             self.tree.column(col, width=w, anchor=anc, stretch=(col == "dec"))
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -127,8 +130,12 @@ class View:
         sb.grid(row=0, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._fire(self.on_select_dial))
+        self.tree.tag_configure("active", foreground=theme.ACCENT)
         self.cap_lbl = ttk.Label(card, style="Muted.TLabel", text="")
         self.cap_lbl.grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        self.btn_active = ttk.Button(card, text="선택한 페이스를 워치에 표시",
+                                     command=lambda: self._fire(self.on_set_active))
+        self.btn_active.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
 
     def _build_right(self, outer):
         col = ttk.Frame(outer)
@@ -266,13 +273,18 @@ class View:
         return self._devices[i][0] if 0 <= i < len(self._devices) else None
 
     def set_dials(self, parsed):
+        chosen = self.selected_dial()
         for r in self.tree.get_children():
             self.tree.delete(r)
         if not parsed:
             self.cap_lbl.configure(text="")
             return
         for i, v in enumerate(parsed["ids"]):
-            self.tree.insert("", "end", values=(i, f"0x{v:08x}", v))
+            on = v == parsed["active"]
+            row = self.tree.insert("", "end", tags=("active",) if on else (),
+                                   values=(i, f"0x{v:08x}", v, "표시 중" if on else ""))
+            if v == chosen:
+                self.tree.selection_set(row)
         self.cap_lbl.configure(text=f"{parsed['count']} / {parsed['capacity']} 슬롯 사용")
 
     def selected_dial(self):

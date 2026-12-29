@@ -5,6 +5,7 @@ BLE 프로토콜은 전부 기존 cmf_watch_utils 를, 워치페이스 렌더는
 """
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,48 +44,51 @@ async def scan(timeout=10.0):
             if (d.name or "").startswith(cw.DEFAULT_NAME_PREFIX)]
 
 
-async def dials(address):
-    """설치된 페이스 목록(parse_a055 결과 dict) 또는 None."""
+@asynccontextmanager
+async def _session(address):
+    """연결 → 인증 → (작업) → 해제. 저장된 키가 거부되면 ensure_session 이 다시 페어링한다."""
     w = cw.Watch(address=address, verbose=False)
-    await w.connect(10.0)
     try:
+        await w.connect(10.0)
         await cw.ensure_session(w, _ARGS)
-        frames = list(w.seen) + await w.collect_all(1.5)
-        payloads = [b for _c1, c2, b in frames if c2 == 0xA055]
-        return cw.parse_a055(payloads[-1]) if payloads else None
+        yield w
+    except SystemExit as e:
+        raise RuntimeError(str(e)) from e
     finally:
         await w.disconnect()
+
+
+async def dials(address):
+    """설치된 페이스 목록(parse_a055 결과 dict). active 가 표시 중인 페이스의 id."""
+    async with _session(address) as w:
+        return await w.wf_dials()
+
+
+async def set_active(address, dial_id):
+    """이미 설치된 페이스를 워치 화면에 표시. 워치에서 다시 읽은 목록을 반환."""
+    async with _session(address) as w:
+        return await w.wf_set_active(dial_id)
 
 
 async def install(address, path, old_id, progress=None):
     """.bin 설치. old_id=0 이면 빈 칸, 아니면 그 슬롯 덮어쓰기. 결과 dict."""
     data = open(path, "rb").read()
     cw.Watch.wf_validate(data)
-    w = cw.Watch(address=address, verbose=False)
-    await w.connect(10.0)
-    try:
-        await cw.ensure_session(w, _ARGS)
+    async with _session(address) as w:
         code, new_id, name, sent = await w.wf_upload(
             data, old_id=old_id, seed=None, timeout=30.0, progress=progress)
         return {"code": code, "new_id": new_id, "name": name,
                 "sent": sent, "total": len(data)}
-    finally:
-        await w.disconnect()
 
 
 async def delete(address, filler_path, dial_id):
     """슬롯 삭제. filler_path 는 전송 채움용 유효 .bin. 결과 dict."""
     data = open(filler_path, "rb").read()
     cw.Watch.wf_validate(data)
-    w = cw.Watch(address=address, verbose=False)
-    await w.connect(10.0)
-    try:
-        await cw.ensure_session(w, _ARGS)
+    async with _session(address) as w:
         code, _n, _nm, sent = await w.wf_upload(
             data, old_id=dial_id, new_id=0, timeout=30.0)
         return {"code": code, "sent": sent}
-    finally:
-        await w.disconnect()
 
 
 def validate(path):
