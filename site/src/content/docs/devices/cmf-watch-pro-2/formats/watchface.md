@@ -49,7 +49,7 @@ Header:
 | `0x00` | CRC32 **raw** (poly 0xEDB88320, init 0, *no* final XOR) of `file[0x04 : 0x27+tree_len]` — i.e. header bytes 4..0x23 **plus** the root tag, u16 tree length and the whole TLV tree | wf1/wf2/wf3 |
 | `0x04` | u32 `1` (dial type / format version) | wf1/wf2/wf3 |
 | `0x08` | 15-byte NUL-padded dial name (`"Metric"`, `"Type"`, `"Classical"`) | wf1/wf2/wf3 |
-| `0x17` | u8 unknown — `0x0E`/`0x0A`/`0x08` in the samples (preview/style id?) | wf1/wf2/wf3 |
+| `0x17` | u8 capability flags (firmware `m_u8AttFlag`), the last byte of the name field — `0x0E`/`0x0A`/`0x08`/`0x06`/`0x00` in the samples; **bit 3 (`0x08`) = the face carries its own AOD** (see below) | wf1/wf2/wf3 |
 | `0x18` | u32 = `file_size − 36`, i.e. offset of the 36-byte footer (tree + resources) | wf1/wf2/wf3 |
 | `0x1C` | u32 resources-section length | wf1/wf2/wf3 |
 | `0x20` | CRC32 **raw** of the resources section | wf1/wf2/wf3 |
@@ -63,6 +63,20 @@ copy of `header[0:36]` (checked on all three samples).
 The parser reads 0x24, then 3 bytes (`0x20` + `u16` tree length), and
 computes `0x27 + tree_len` as the TLV section size. Byte `+0x17` is the
 name-field tail it logs.
+
+Byte `+0x17` is a capability bitfield (firmware `m_u8AttFlag`). **Bit 3
+(`0x08`) advertises that the face carries its own AOD scene (TLV `0x22`).**
+The watch renders that AOD only when the bit is set *and* the watch setting
+"Use matching AOD watch face" (`ux2sys` property `0x9D`) is on; otherwise it
+draws its built-in AOD even though the file holds a `0x22` scene. Verified
+against the firmware AOD-capability check `0x100DC764` and the AOD window
+handler `0x10067664` on `1.0.0.73`. fmc treats the byte as a per-face
+capability set and defaults it to `0x0a`; its other bits gate further
+on-watch customization modes that are not fully enumerated. Property `0x9D`
+has one writer, the watch's own settings menu (`0x100B856C`) — no BLE command
+to toggle it was found, so a touchless host cannot change the setting, only
+the per-face bit (fwkit and the CMF Dial installer set bit 3 when a face has a
+`0x22` scene).
 
 TLV nodes: `[tag u8][len u16][value]`.
 

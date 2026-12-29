@@ -162,6 +162,21 @@ Frame header field names are confirmed by the log string at `0x10220D73`:
 | `0x1009A384/A4F0/A890/AB18` | album styles 1–4 |
 | `0x100B15DC` | logs `wf_idx: %d, %d` |
 
+### AOD watch-face selection
+
+| address | what |
+|---|---|
+| `0x100DC764` | face-AOD capability check: `.wfdl` header byte `0x17` bit 3 (`0x08`) **and** the "matching AOD" setting |
+| `0x10067664` | AOD window handler — draws the built-in AOD or the face's `0x22` scene by that result |
+| `0x100B856C` | the only writer of the "Use matching AOD watch face" setting (`ux2sys` property `0x9D`), reached from the settings menu |
+| `0x101F4274` | `ux2sys` property table (12 B each: set, get, u16 size); `0x9D` get `0x100E229C`, set `0x100E2274` |
+
+A face's `0x22` AOD scene is used only when the `0x17` bit is set **and**
+property `0x9D` is on; otherwise the watch draws its built-in AOD. No BLE path
+to toggle `0x9D` was found, so a touchless host can set the per-face bit but
+not the watch setting. See the
+[`.wfdl` header](/devices/cmf-watch-pro-2/formats/watchface/).
+
 ### OTA / upgrade
 
 | address | what |

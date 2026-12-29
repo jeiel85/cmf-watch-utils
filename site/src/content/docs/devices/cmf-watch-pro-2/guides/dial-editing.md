@@ -81,5 +81,9 @@ failed uploads, see [Troubleshooting](/getting-started/troubleshooting/).
 - `0xA055` byte 3 read `7` on the tested unit while the public FMC client hardcodes capacity
   `6`. Side-loaded dials are not reported in the `wf-dials` list, so an id map is kept
   separately.
-- The `.wfdl` header byte `+0x17` is not fully understood; it is preserved during
-  hand-editing.
+- The `.wfdl` header byte `+0x17` is a capability bitfield: bit 3 (`0x08`) tells the watch
+  the face carries its own AOD scene. A face that has an AOD scene (TLV `0x22`) but leaves the
+  bit clear falls back to the watch's built-in AOD, and even with the bit set the face's AOD is
+  shown only while the watch's "Use matching AOD watch face" setting is on. The other bits are
+  preserved during hand-editing. See the
+  [watch-face format](/devices/cmf-watch-pro-2/formats/watchface/).
