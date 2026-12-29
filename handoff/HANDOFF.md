@@ -69,11 +69,13 @@ python -m uv run python tools/cmf_watch.py wf-delete --old-id <id>
 - [FMC 편집기](https://fmc.tools/editor)에서 디자인 → `.bin` 내보내기 → 위 `wf-flash`로 설치.
 - 기성 페이스는 [FMC 스토어](https://fmc.tools)에서 `.bin` 다운로드.
 
-### 2. 설치 GUI 폼 (제안)
-- 현재 설치는 CLI뿐. 터치가 죽어 재설치가 잦으니 간단한 GUI가 유용하다.
-- 구성(안): [스캔]→워치 목록 / [.bin 선택] / 설치된 페이스·슬롯 표시 / [설치]·[삭제] 버튼.
-- 구현(안): Python Tkinter로 `tools/cmf_watch.py`의 기존 기능을 래핑. BLE가 비동기·느리므로(스캔 10초) 작업은 별도 스레드에서.
-- 참고: **디자인용** GUI는 FMC 편집기가 이미 충분하다. 새로 만들 건 "**설치·관리**" GUI다.
+### 2. 설치 GUI 폼 (완성됨)
+- `tools/install_gui.py` — 스캔→워치 선택→설치된 페이스·슬롯 표시→`.bin` 선택→[빈 칸에 설치]/[선택 슬롯 덮어쓰기]/[선택 슬롯 삭제]. 진행률·로그 포함.
+- 실행: `python -m uv run python tools/install_gui.py`  (또는 `handoff\cmf.ps1 gui`)
+- 자가점검(워치 없이 구성만): `python -m uv run python tools/install_gui.py --selftest`
+- 구조: BLE 로직은 전부 `cmf_watch_utils` 재사용, UI/스레드만 담당(관심사 분리). 느린 비동기 BLE는 워커 스레드의 asyncio 루프에서 돌리고 큐로 Tk에 결과 전달.
+- 참고: **디자인용** GUI는 [FMC 편집기](https://fmc.tools/editor)가 이미 충분하다. 이 GUI는 "**설치·관리**" 전용.
+- 삭제는 전송 채움용으로 아무 `.bin`이나 선택해 두어야 동작(프로토콜 특성).
 
 ### 3. 버튼/크라운으로 메뉴 이동·선택 (터치 대체) — 조사 필요, 신중
 솔직한 평가:

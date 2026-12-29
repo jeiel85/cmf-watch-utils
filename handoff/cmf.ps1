@@ -6,6 +6,7 @@
 #   .\handoff\cmf.ps1 install faces\meridian.bin        # 빈 칸(append)
 #   .\handoff\cmf.ps1 install faces\meridian.bin 368     # dial id 368 덮어쓰기
 #   .\handoff\cmf.ps1 delete 368
+#   .\handoff\cmf.ps1 gui                                # 설치 GUI 창 열기
 param(
   [Parameter(Position=0)][string]$cmd,
   [Parameter(Position=1)]$a,
@@ -17,6 +18,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)   # 저장소 루트
 $py = @('-m', 'uv', 'run', 'python', 'tools/cmf_watch.py')
 
 switch ($cmd) {
+  'gui'     { python -m uv run python tools/install_gui.py }
   'scan'    { python @py scan }
   'pair'    { python @py pair }
   'dials'   { python @py wf-dials }
@@ -29,5 +31,5 @@ switch ($cmd) {
     if (-not $a) { Write-Host 'delete <id>  — wf-dials의 dial id를 지정하세요'; break }
     python @py wf-delete --old-id $a
   }
-  default   { Write-Host 'usage: cmf.ps1 scan | pair | dials | install <bin> [old-id] | delete <id>' }
+  default   { Write-Host 'usage: cmf.ps1 gui | scan | pair | dials | install <bin> [old-id] | delete <id>' }
 }
