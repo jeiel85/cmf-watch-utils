@@ -51,6 +51,7 @@ class Controller:
         v.on_select_dial = self.select_dial
 
         self.v.root.after(100, self._pump)
+        self.v.root.after(500, self.scan)  # 실행하면 자동으로 스캔 → 잡히면 자동 연결
 
     # ---- 스레드 → Tk 전달 ----
     def _post(self, fn):
@@ -98,7 +99,8 @@ class Controller:
         def ok(res):
             self.v.set_devices(res)
             if res:
-                self.v.log(f"워치 {len(res)}대", "ok")
+                self.v.log(f"워치 {len(res)}대 · 연결 중", "ok")
+                self.refresh()  # 잡히면 자동으로 연결·목록 읽기
             else:
                 self.v.log("워치를 찾지 못함", "warn")
 
