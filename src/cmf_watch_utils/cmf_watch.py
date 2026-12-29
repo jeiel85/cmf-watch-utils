@@ -191,17 +191,19 @@ class Watch:
     async def find(self, timeout=10.0):
         wanted = self.address or " or ".join(repr(n) for n in self.name_prefix)
         self.log(f"scanning {timeout}s for {wanted} ...")
-        devices = await BleakScanner.discover(timeout=timeout)
-        for d in devices:
-            nm = d.name or ""
-            if self.address and d.address.upper() == self.address.upper():
-                return d
-            if not self.address and matches_name(nm, self.name_prefix):
-                return d
-        if self.verbose:
-            for d in sorted(devices, key=lambda x: (x.name or "")):
+        seen = {}
+
+        def is_wanted(d, adv):
+            seen[d.address] = d
+            if self.address:
+                return d.address.upper() == self.address.upper()
+            return matches_name(adv.local_name or d.name or "", self.name_prefix)
+
+        dev = await BleakScanner.find_device_by_filter(is_wanted, timeout=timeout)
+        if dev is None and self.verbose:
+            for d in sorted(seen.values(), key=lambda x: (x.name or "")):
                 self.log(f"  {d.address}  {d.name}")
-        return None
+        return dev
 
     async def connect(self, timeout=10.0):
         dev = await self.find(timeout)
