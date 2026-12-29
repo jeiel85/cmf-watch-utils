@@ -67,11 +67,18 @@ class Controller:
                 fn()
             except Exception as e:  # noqa: BLE001
                 self.v.log(f"[UI 오류] {e}", "err")
-        self.v.root.after(100, self._pump)
+        try:
+            self.v.root.after(100, self._pump)
+        except Exception:
+            pass  # 창이 닫히는 중이면 재예약 생략
 
     def _busy(self, busy, status=None):
         self.busy = busy
         self.v.set_busy(busy)
+        if busy:
+            self.v.start_activity()   # 멈춤이 아니라 '진행 중'임을 진행바로 표시
+        else:
+            self.v.stop_activity()
         if status:
             self.v.set_status(status)
 
@@ -103,18 +110,21 @@ class Controller:
                 self.refresh()  # 잡히면 자동으로 연결·목록 읽기
             else:
                 self.v.log("워치를 찾지 못함", "warn")
+                self.v.set_status("워치 없음")
 
-        self._run(model.scan(10.0), ok, "스캔 중…")
+        self._run(model.scan(10.0), ok, "워치 검색 중…")
 
     def refresh(self):
         def ok(res):
             self.v.set_dials(res)
             if res:
                 self.v.log(f"페이스 {len(res['ids'])}개", "ok")
+                name = self.v.selected_name()
+                self.v.set_status(f"연결됨 · {name}" if name else "연결됨")
             else:
                 self.v.log("목록을 받지 못함", "warn")
 
-        self._run(model.dials(self.v.selected_address()), ok, "읽는 중…")
+        self._run(model.dials(self.v.selected_address()), ok, "연결 중…")
 
     def pick(self):
         p = self.v.ask_open_file()

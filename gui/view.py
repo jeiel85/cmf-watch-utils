@@ -2,6 +2,9 @@
 
 레이아웃(getdesign.md 7절): 헤더 → 연결 바 → 2단(좌: 슬롯 목록 / 우: 둥근 미리보기·파일·동작)
 → 진행바 → 로그 → 상태바. 컨트롤러는 on_* 훅에 콜백을 할당하고 set_*/log 로 갱신한다.
+
+작업 중에는 진행바가 움직여(인디터미닛) '멈춤'이 아니라 '진행 중'임을 보여준다.
+설치처럼 실제 퍼센트가 있는 작업은 결정형으로 전환한다.
 """
 import os
 import sys
@@ -9,7 +12,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
 
 from . import theme
 
@@ -27,6 +30,7 @@ class View:
     def __init__(self, root):
         self.root = root
         self._preview_photo = None
+        self._placeholder = self._make_placeholder()
         self._header_photo = None
         self._devices = []
         # 컨트롤러가 채우는 이벤트 훅
@@ -39,16 +43,36 @@ class View:
         self.on_select_dial = None
 
         root.title("CMF 워치페이스 설치기")
-        root.minsize(760, 640)
+        root.minsize(760, 660)
         self._build()
+        self.set_preview(None)
+
+    # ---------- 빈 미리보기용 워치 윤곽 플레이스홀더 ----------
+    def _make_placeholder(self):
+        s = PREVIEW_SIZE
+        im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        ring = (58, 60, 68, 255)
+        tick = (42, 44, 51, 255)
+        d.ellipse([3, 3, s - 4, s - 4], outline=ring, width=2)
+        cx = cy = s // 2
+        import math
+        for h in range(12):
+            a = math.radians(h * 30 - 90)
+            r1, r2 = s * 0.40, s * 0.45
+            d.line([cx + math.cos(a) * r1, cy + math.sin(a) * r1,
+                    cx + math.cos(a) * r2, cy + math.sin(a) * r2], fill=tick, width=2)
+        d.line([cx, cy, cx, cy - s * 0.26], fill=tick, width=3)
+        d.line([cx, cy, cx + s * 0.18, cy + s * 0.05], fill=tick, width=3)
+        return im
 
     # ---------- 레이아웃 ----------
     def _build(self):
         outer = ttk.Frame(self.root, padding=16)
         outer.pack(fill="both", expand=True)
-        outer.columnconfigure(0, weight=1)   # 좌: 가변
-        outer.columnconfigure(1, minsize=RIGHT_W)  # 우: 고정폭
-        outer.rowconfigure(2, weight=1)      # 본문 행이 늘어남
+        outer.columnconfigure(0, weight=1)
+        outer.columnconfigure(1, minsize=RIGHT_W)
+        outer.rowconfigure(2, weight=1)
 
         self._build_header(outer)
         self._build_connbar(outer)
@@ -56,22 +80,19 @@ class View:
         self._build_right(outer)
         self._build_footer(outer)
 
-        self._action_btns = [self.btn_scan, self.btn_refresh, self.btn_append,
-                             self.btn_replace, self.btn_delete]
+        self._ttk_btns = [self.btn_scan, self.btn_refresh, self.btn_replace, self.btn_delete]
 
     def _build_header(self, outer):
         head = ttk.Frame(outer)
-        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
         try:
             ico = Image.open(_resource("assets/icon.png")).resize((44, 44), Image.LANCZOS)
             self._header_photo = ImageTk.PhotoImage(ico)
             ttk.Label(head, image=self._header_photo).pack(side="left", padx=(0, 12))
         except Exception:
             pass
-        box = ttk.Frame(head)
-        box.pack(side="left", fill="y")
-        ttk.Label(box, text="CMF 워치페이스 설치기", style="Title.TLabel").pack(
-            anchor="w", expand=True)
+        ttk.Label(head, text="CMF 워치페이스 설치기", style="Title.TLabel").pack(
+            side="left", anchor="center")
 
     def _build_connbar(self, outer):
         bar = ttk.Frame(outer)
@@ -110,35 +131,48 @@ class View:
         col = ttk.Frame(outer)
         col.grid(row=2, column=1, sticky="nsew")
 
-        # 둥근 미리보기(워치 베젤 느낌의 어두운 패널)
         pv = tk.Frame(col, width=PREVIEW_SIZE + 24, height=PREVIEW_SIZE + 24,
                       bg=theme.PREVIEW_BG, highlightthickness=1,
                       highlightbackground="#2A2C33")
         pv.pack()
         pv.pack_propagate(False)
-        self.preview = tk.Label(pv, bg=theme.PREVIEW_BG, fg=theme.MUTED,
-                                text="미리보기", font=("Segoe UI", 10))
+        self.preview = tk.Label(pv, bg=theme.PREVIEW_BG)
         self.preview.pack(expand=True)
         self.prev_cap = ttk.Label(col, style="Muted.TLabel", anchor="center", text="")
         self.prev_cap.pack(fill="x", pady=(6, 12))
 
-        # 파일 선택
         ttk.Button(col, text=".bin 파일 선택",
                    command=lambda: self._fire(self.on_pick)).pack(fill="x")
         self.file_lbl = ttk.Label(col, style="Muted.TLabel", anchor="center",
                                   text="선택된 파일 없음", wraplength=RIGHT_W - 8)
         self.file_lbl.pack(fill="x", pady=(6, 14))
 
-        # 동작(세로 풀폭, 주요 동작은 액센트)
-        self.btn_append = ttk.Button(col, text="빈 칸에 설치", style="Accent.TButton",
-                                     command=lambda: self._fire(self.on_install_append))
-        self.btn_append.pack(fill="x", pady=(0, 6))
+        # 주요 동작: 오렌지 액센트(브랜드색)로 통일한 플랫 버튼 + 호버
+        self.btn_append = tk.Button(col, text="빈 칸에 설치", relief="flat", bd=0,
+                                    bg=theme.ACCENT, fg="white",
+                                    activebackground=theme.ACCENT_HOVER,
+                                    activeforeground="white",
+                                    disabledforeground="#B8A79F",
+                                    font=("Segoe UI", 10, "bold"), cursor="hand2",
+                                    highlightthickness=0, pady=9,
+                                    command=lambda: self._fire(self.on_install_append))
+        self.btn_append.pack(fill="x", pady=(0, 8))
+        self.btn_append.bind("<Enter>", self._append_hover(True))
+        self.btn_append.bind("<Leave>", self._append_hover(False))
+
         self.btn_replace = ttk.Button(col, text="선택 슬롯 덮어쓰기",
                                       command=lambda: self._fire(self.on_install_replace))
         self.btn_replace.pack(fill="x", pady=(0, 6))
         self.btn_delete = ttk.Button(col, text="선택 슬롯 삭제",
                                      command=lambda: self._fire(self.on_delete))
         self.btn_delete.pack(fill="x")
+
+    def _append_hover(self, entering):
+        def handler(_e):
+            if str(self.btn_append["state"]) == "disabled":
+                return
+            self.btn_append.configure(bg=theme.ACCENT_HOVER if entering else theme.ACCENT)
+        return handler
 
     def _build_footer(self, outer):
         self.prog = ttk.Progressbar(outer, mode="determinate", maximum=100,
@@ -158,7 +192,38 @@ class View:
                                 padding=(10, 5))
         self.status.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
-    # ---------- 컨트롤러가 호출하는 갱신 API ----------
+    # ---------- 창 중앙 배치 ----------
+    def center(self):
+        self.root.update_idletasks()
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        x = (self.root.winfo_screenwidth() - w) // 2
+        y = (self.root.winfo_screenheight() - h) // 3
+        self.root.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    # ---------- 진행 표시 ----------
+    def start_activity(self):
+        """퍼센트 없는 작업: 움직이는 진행바로 '진행 중'을 표시."""
+        self.prog.configure(mode="indeterminate")
+        self.prog.start(12)
+
+    def stop_activity(self):
+        try:
+            self.prog.stop()
+        except Exception:
+            pass
+        self.prog.configure(mode="determinate", value=0)
+
+    def set_progress(self, pct):
+        """실제 퍼센트가 오면 결정형으로 전환해 값 표시."""
+        if str(self.prog.cget("mode")) != "determinate":
+            try:
+                self.prog.stop()
+            except Exception:
+                pass
+            self.prog.configure(mode="determinate")
+        self.prog.configure(value=pct)
+
+    # ---------- 갱신 API ----------
     @staticmethod
     def _fire(cb):
         if cb:
@@ -173,6 +238,10 @@ class View:
     def selected_address(self):
         i = self.dev_cmb.current()
         return self._devices[i][1] if 0 <= i < len(self._devices) else None
+
+    def selected_name(self):
+        i = self.dev_cmb.current()
+        return self._devices[i][0] if 0 <= i < len(self._devices) else None
 
     def set_dials(self, parsed):
         for r in self.tree.get_children():
@@ -194,12 +263,9 @@ class View:
         self.file_lbl.configure(text=os.path.basename(path) if path else "선택된 파일 없음")
 
     def set_preview(self, pil_image, caption=None):
-        if pil_image is None:
-            self._preview_photo = None
-            self.preview.configure(image="", text="미리보기 없음")
-        else:
-            self._preview_photo = ImageTk.PhotoImage(pil_image)
-            self.preview.configure(image=self._preview_photo, text="")
+        img = pil_image if pil_image is not None else self._placeholder
+        self._preview_photo = ImageTk.PhotoImage(img)
+        self.preview.configure(image=self._preview_photo)
         if caption is not None:
             self.prev_cap.configure(text=caption)
 
@@ -223,10 +289,11 @@ class View:
     def set_status(self, text):
         self.status.configure(text=text)
 
-    def set_progress(self, pct):
-        self.prog.configure(value=pct)
-
     def set_busy(self, busy):
         state = "disabled" if busy else "normal"
-        for b in self._action_btns:
+        for b in self._ttk_btns:
             b.configure(state=state)
+        if busy:
+            self.btn_append.configure(state="disabled", bg=theme.ACCENT_OFF)
+        else:
+            self.btn_append.configure(state="normal", bg=theme.ACCENT)

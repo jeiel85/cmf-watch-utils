@@ -62,3 +62,4 @@ faces/*.bin
 # GUI 캡처·미리보기 테스트 산출물
 /_window_check*.png
 /_prev*.png
+/_*.png

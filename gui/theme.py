@@ -7,7 +7,9 @@ from tkinter import ttk
 
 # --- 색 토큰 (getdesign.md 2절) ---
 ACCENT = "#FF6A3D"
+ACCENT_HOVER = "#FF8257"
 ACCENT_DIM = "#C9502B"
+ACCENT_OFF = "#4A3A33"   # 비활성 상태의 주요 버튼
 SUCCESS = "#46D18A"
 DANGER = "#FF6B6B"
 WARNING = "#F2B84B"

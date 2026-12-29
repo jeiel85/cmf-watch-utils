@@ -68,6 +68,7 @@ def main(argv=None):
 
     view = View(root)
     Controller(view)
+    view.center()
     root.mainloop()
 
 
