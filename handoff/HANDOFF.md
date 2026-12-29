@@ -84,13 +84,15 @@ python -m uv run python tools/cmf_watch.py wf-delete --old-id <id>
 - **설치된 페이스 미리보기**: 워치는 설치된 face 원본을 되돌려주지 않는다(다운로드 명령 없음). 그래서 이 앱으로 설치할 때 dial id 로 썸네일을 `%LOCALAPPDATA%\CMFWatch\thumbs\<id>.png` 에 캐시해 두고, 슬롯 선택 시 보여준다. 기본 내장 face 는 원본이 없어 "원본 없음".
 - 참고: **디자인용** 편집기는 [FMC 편집기](https://fmc.tools/editor). 이 GUI는 "**설치·관리**" 전용.
 
-### 2-1. 단독 실행파일(.exe) · 바탕화면 바로가기
-파이썬·uv 없이 더블클릭으로 쓰도록 PyInstaller 로 단독 exe 를 만든다.
-- 빌드:  `powershell -ExecutionPolicy Bypass -File build_exe.ps1` → `dist\CMFWatchInstaller.exe` (onefile, 콘솔 없음, 약 24MB).
-- 검증:  `dist\CMFWatchInstaller.exe --selftest` (종료코드 0 = 모든 의존성 번들 + 워커 스레드 BLE 정상).
-- 배치·바로가기:  `powershell -ExecutionPolicy Bypass -File deploy_exe.ps1` → `C:\Users\Public\CMFWatch\` 에 복사 + 바탕화면에 `CMF 워치페이스 설치기` 바로가기.
+### 2-1. 실행파일(.exe) · 바탕화면 바로가기
+파이썬·uv 없이 더블클릭으로 쓰도록 PyInstaller 로 빌드한다. **onedir(폴더형)** 로 만든다 —
+onefile 은 실행할 때마다 ~24MB 를 임시폴더에 풀어 첫 화면이 느리다. onedir 은 압축 해제가 없어 바로 뜬다.
+- 빌드:  `powershell -ExecutionPolicy Bypass -File build_exe.ps1` → `dist\CMFWatchInstaller\CMFWatchInstaller.exe` (+ `_internal\`), 콘솔 없음.
+- 검증:  `dist\CMFWatchInstaller\CMFWatchInstaller.exe --selftest` (종료코드 0 = 모든 의존성 번들 + 워커 스레드 BLE 정상).
+- 배치·바로가기:  `powershell -ExecutionPolicy Bypass -File deploy_exe.ps1` → `C:\Users\Public\CMFWatch\` 에 폴더 통째 복사 + 바탕화면에 `CMF 워치페이스 설치기` 바로가기.
+- **빠른 첫 화면**: onedir + `gui/app.py` 에서 창을 먼저 그린 뒤(`root.after`) bleak/winrt 를 지연 로드. 무거운 BLE import 전에 창이 보인다.
 - **왜 Public 폴더?** 한글 사용자 경로(`C:\Users\용은\...`)에 두면 탐색기가 아이콘 리소스를 못 읽어 바로가기가 빈 문서로 보일 수 있다. 한글 없는 경로에 둬서 회피. 아이콘은 `assets/icon.ico` 를 exe 에 임베드.
-- 인증 상태는 `%LOCALAPPDATA%\CMFWatch\.watch_state.json` 에 저장(onefile 임시폴더 초기화 회피). 터치 없이도 재연결되지만 저장돼 있으면 더 빠름.
+- 인증 상태는 `%LOCALAPPDATA%\CMFWatch\.watch_state.json` 에 저장(frozen 임시폴더 초기화 회피). 터치 없이도 재연결되지만 저장돼 있으면 더 빠름.
 - 아이콘 다시 만들기: `python assets/make_icon.py`.
 
 ### 3. 버튼/크라운으로 메뉴 이동·선택 (터치 대체) — 조사 필요, 신중
