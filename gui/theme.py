@@ -2,6 +2,7 @@
 
 토큰을 바꾸면 getdesign.md 도 함께 갱신한다.
 """
+import ctypes
 import tkinter.font as tkfont
 from tkinter import ttk
 
@@ -17,9 +18,27 @@ MUTED = "#9AA0A6"
 LOG_BG = "#15161A"
 LOG_FG = "#E6E6E6"
 PREVIEW_BG = "#0E0F12"
+SURFACE = "#1C1C1C"
+SURFACE_HI = "#2B2C31"
+SURFACE_HOVER = "#383A41"
+TEXT = "#F2F2F3"
+BORDER = "#2A2C33"
+DANGER_BG = "#C94141"
+DANGER_HOVER = "#DB5252"
 
 # --- 간격 스케일 (4의 배수) ---
 PAD_S, PAD_M, PAD_L = 4, 8, 12
+
+
+def dark_titlebar(win):
+    """윈도우 제목 줄을 어둡게. 창이 보이기 전에 불러야 바로 적용된다."""
+    try:
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+        on = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(on), ctypes.sizeof(on))
+    except Exception:
+        pass
 
 
 def apply(root):

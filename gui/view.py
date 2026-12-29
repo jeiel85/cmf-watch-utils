@@ -11,14 +11,15 @@ import sys
 import webbrowser
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageTk
 
-from . import theme
+from . import dialog, theme, watch
 
-PREVIEW_SIZE = 236
-RIGHT_W = 300
+GLASS = 236
+PANEL_H = 326
+RIGHT_W = 320
 APP_NAME = "CMF Dial"
 FMC_STORE_URL = "https://fmc.tools"
 
@@ -33,7 +34,6 @@ class View:
     def __init__(self, root):
         self.root = root
         self._preview_photo = None
-        self._placeholder = self._make_placeholder()
         self._header_photo = None
         self._devices = []
         # 컨트롤러가 채우는 이벤트 훅
@@ -45,30 +45,18 @@ class View:
         self.on_delete = None
         self.on_select_dial = None
         self.on_set_active = None
+        self.on_screen = None
 
         root.title(APP_NAME)
-        root.minsize(760, 660)
+        root.minsize(820, 760)
+        try:
+            self._icon = ImageTk.PhotoImage(Image.open(_resource("assets/icon.png")))
+            root.iconphoto(True, self._icon)
+        except Exception:
+            pass
+        theme.dark_titlebar(root)
         self._build()
         self.set_preview(None)
-
-    # ---------- 빈 미리보기용 워치 윤곽 플레이스홀더 ----------
-    def _make_placeholder(self):
-        s = PREVIEW_SIZE
-        im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        ring = (58, 60, 68, 255)
-        tick = (42, 44, 51, 255)
-        d.ellipse([3, 3, s - 4, s - 4], outline=ring, width=2)
-        cx = cy = s // 2
-        import math
-        for h in range(12):
-            a = math.radians(h * 30 - 90)
-            r1, r2 = s * 0.40, s * 0.45
-            d.line([cx + math.cos(a) * r1, cy + math.sin(a) * r1,
-                    cx + math.cos(a) * r2, cy + math.sin(a) * r2], fill=tick, width=2)
-        d.line([cx, cy, cx, cy - s * 0.26], fill=tick, width=3)
-        d.line([cx, cy, cx + s * 0.18, cy + s * 0.05], fill=tick, width=3)
-        return im
 
     # ---------- 레이아웃 ----------
     def _build(self):
@@ -117,14 +105,14 @@ class View:
         card.grid(row=2, column=0, sticky="nsew", padx=(0, 12))
         card.rowconfigure(0, weight=1)
         card.columnconfigure(0, weight=1)
-        self.tree = ttk.Treeview(card, columns=("idx", "hex", "dec", "state"),
+        self.tree = ttk.Treeview(card, columns=("idx", "name", "dec", "state"),
                                  show="headings", selectmode="browse")
         for col, head, w, anc in (("idx", "#", 40, "center"),
-                                  ("hex", "dial id (hex)", 150, "center"),
-                                  ("dec", "dial id (dec)", 130, "center"),
+                                  ("name", "페이스", 200, "w"),
+                                  ("dec", "dial id", 110, "center"),
                                   ("state", "상태", 80, "center")):
             self.tree.heading(col, text=head)
-            self.tree.column(col, width=w, anchor=anc, stretch=(col == "dec"))
+            self.tree.column(col, width=w, anchor=anc, stretch=(col == "name"))
         self.tree.grid(row=0, column=0, sticky="nsew")
         sb = ttk.Scrollbar(card, orient="vertical", command=self.tree.yview)
         sb.grid(row=0, column=1, sticky="ns")
@@ -141,15 +129,23 @@ class View:
         col = ttk.Frame(outer)
         col.grid(row=2, column=1, sticky="nsew")
 
-        pv = tk.Frame(col, width=PREVIEW_SIZE + 24, height=PREVIEW_SIZE + 24,
-                      bg=theme.PREVIEW_BG, highlightthickness=1,
-                      highlightbackground="#2A2C33")
-        pv.pack()
-        pv.pack_propagate(False)
-        self.preview = tk.Label(pv, bg=theme.PREVIEW_BG)
-        self.preview.pack(expand=True)
+        self.preview = tk.Label(col, bd=0, highlightthickness=1,
+                                highlightbackground=theme.BORDER)
+        self.preview.pack()
+
+        seg = tk.Frame(col, bg=theme.SURFACE_HI, padx=3, pady=3)
+        seg.pack(pady=(10, 0))
+        self._seg = {}
+        for mode, text in (("main", "켜진 화면"), ("aod", "AOD")):
+            b = tk.Button(seg, text=text, relief="flat", bd=0, width=11, pady=3,
+                          font=("Segoe UI", 9, "bold"), highlightthickness=0,
+                          disabledforeground="#5A5C63", activeforeground="white",
+                          command=lambda m=mode: self.on_screen and self.on_screen(m))
+            b.pack(side="left")
+            self._seg[mode] = b
+        self.set_screen("main", False)
         self.prev_cap = ttk.Label(col, style="Muted.TLabel", anchor="center", text="")
-        self.prev_cap.pack(fill="x", pady=(6, 12))
+        self.prev_cap.pack(fill="x", pady=(8, 10))
 
         # 페이스 받는 곳 안내: FMC 스토어 링크 + "받은 .bin 을 아래에서 선택" 흐름
         self.link = ttk.Label(col, text="FMC 스토어에서 페이스 받기  ↗",
@@ -161,13 +157,13 @@ class View:
         self.link.bind("<Leave>", lambda e: self.link.configure(foreground=theme.ACCENT))
         ttk.Label(col, style="Muted.TLabel", anchor="center",
                   text="받은 .bin 파일을 아래에서 선택해 설치하세요",
-                  wraplength=RIGHT_W - 8).pack(fill="x", pady=(4, 12))
+                  wraplength=RIGHT_W - 8).pack(fill="x", pady=(4, 8))
 
         ttk.Button(col, text=".bin 파일 선택",
                    command=lambda: self._fire(self.on_pick)).pack(fill="x")
         self.file_lbl = ttk.Label(col, style="Muted.TLabel", anchor="center",
                                   text="선택된 파일 없음", wraplength=RIGHT_W - 8)
-        self.file_lbl.pack(fill="x", pady=(6, 14))
+        self.file_lbl.pack(fill="x", pady=(6, 8))
 
         # 주요 동작: 오렌지 액센트(브랜드색)로 통일한 플랫 버튼 + 호버
         self.btn_append = tk.Button(col, text="빈 칸에 설치", relief="flat", bd=0,
@@ -201,7 +197,7 @@ class View:
                                     style="Accent.Horizontal.TProgressbar")
         self.prog.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 8))
 
-        self.log_txt = tk.Text(outer, height=6, wrap="word", state="disabled",
+        self.log_txt = tk.Text(outer, height=4, wrap="word", state="disabled",
                                bg=theme.LOG_BG, fg=theme.LOG_FG, relief="flat",
                                font=("Consolas", 9), padx=10, pady=8,
                                highlightthickness=1, highlightbackground="#2A2C33")
@@ -272,7 +268,7 @@ class View:
         i = self.dev_cmb.current()
         return self._devices[i][0] if 0 <= i < len(self._devices) else None
 
-    def set_dials(self, parsed):
+    def set_dials(self, parsed, names=None):
         chosen = self.selected_dial()
         for r in self.tree.get_children():
             self.tree.delete(r)
@@ -282,10 +278,11 @@ class View:
         for i, v in enumerate(parsed["ids"]):
             on = v == parsed["active"]
             row = self.tree.insert("", "end", tags=("active",) if on else (),
-                                   values=(i, f"0x{v:08x}", v, "표시 중" if on else ""))
+                                   values=(i + 1, names[i] if names else v, v,
+                                           "표시 중" if on else ""))
             if v == chosen:
                 self.tree.selection_set(row)
-        self.cap_lbl.configure(text=f"{parsed['count']} / {parsed['capacity']} 슬롯 사용")
+        self.cap_lbl.configure(text=f"설치된 페이스 {parsed['count']}개")
 
     def selected_dial(self):
         sel = self.tree.selection()
@@ -296,23 +293,43 @@ class View:
     def set_file(self, path):
         self.file_lbl.configure(text=os.path.basename(path) if path else "선택된 파일 없음")
 
-    def set_preview(self, pil_image, caption=None):
-        img = pil_image if pil_image is not None else self._placeholder
+    def set_preview(self, face_image, caption=None):
+        """466×466 페이스 이미지를 워치 외형에 얹어 보여준다. None 이면 빈 화면."""
+        img = watch.mount(face_image, RIGHT_W - 2, PANEL_H, GLASS, theme.PREVIEW_BG)
         self._preview_photo = ImageTk.PhotoImage(img)
         self.preview.configure(image=self._preview_photo)
         if caption is not None:
             self.prev_cap.configure(text=caption)
+
+    def set_screen(self, mode, has_aod):
+        """켜진 화면/AOD 전환 버튼의 선택 상태."""
+        for m, b in self._seg.items():
+            on = m == mode
+            b.configure(bg=theme.ACCENT if on else theme.SURFACE_HI,
+                        fg="white" if on else theme.MUTED,
+                        activebackground=theme.ACCENT if on else theme.SURFACE_HOVER,
+                        state="normal" if m == "main" or has_aod else "disabled")
+
+    def visible(self):
+        return self.root.state() != "iconic"
 
     def ask_open_file(self):
         return filedialog.askopenfilename(
             title="워치페이스 .bin 선택",
             filetypes=[("워치페이스", "*.bin"), ("모든 파일", "*.*")])
 
-    def confirm(self, title, msg):
-        return messagebox.askyesno(title, msg)
+    def confirm_replace(self, old, new, note=""):
+        return dialog.ask(self.root, "덮어쓰기", "이 페이스를 바꿀까요?",
+                          (dialog.Card("지워질 페이스", old[0], old[1], muted=True),
+                           dialog.Card("새 페이스", new[0], new[1])),
+                          note, ok="덮어쓰기")
+
+    def confirm_delete(self, face, note=""):
+        return dialog.ask(self.root, "삭제", "이 페이스를 워치에서 지울까요?",
+                          (dialog.Card("지워질 페이스", *face),), note, ok="삭제", danger=True)
 
     def warn(self, title, msg):
-        messagebox.showwarning(title, msg)
+        dialog.notify(self.root, title, msg)
 
     def log(self, msg, kind=None):
         self.log_txt.configure(state="normal")

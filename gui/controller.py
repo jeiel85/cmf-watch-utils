@@ -7,6 +7,7 @@ import os
 import queue
 import asyncio
 import threading
+from datetime import datetime
 
 from . import model
 
@@ -41,6 +42,9 @@ class Controller:
         self.q: "queue.Queue" = queue.Queue()
         self.busy = False
         self.file = None
+        self.file_face = None
+        self.face = None
+        self.screen = "main"
 
         v.on_scan = self.scan
         v.on_refresh = self.refresh
@@ -50,8 +54,10 @@ class Controller:
         v.on_delete = self.delete
         v.on_select_dial = self.select_dial
         v.on_set_active = self.set_active
+        v.on_screen = self.set_screen
 
         self.v.root.after(100, self._pump)
+        self.v.root.after(1000, self._tick)
         self.v.root.after(500, self.scan)  # 실행하면 자동으로 스캔 → 잡히면 자동 연결
 
     # ---- 스레드 → Tk 전달 ----
@@ -72,6 +78,53 @@ class Controller:
             self.v.root.after(100, self._pump)
         except Exception:
             pass  # 창이 닫히는 중이면 재예약 생략
+
+    # ---- 미리보기 ----
+    def _show(self, face, caption):
+        self.face = face
+        if not (face and face.has_aod):
+            self.screen = "main"
+        self.v.set_screen(self.screen, bool(face and face.has_aod))
+        self.v.set_preview(self._draw(face), caption)
+
+    def _draw(self, face):
+        if face is None:
+            return None
+        try:
+            return face.render(self.screen, datetime.now())
+        except Exception as e:  # noqa: BLE001
+            self.v.log(f"미리보기 실패: {e}", "warn")
+            self.face = None
+            return None
+
+    def _tick(self):
+        """초마다 바늘과 숫자를 현재 시각으로 다시 그린다."""
+        try:
+            if self.face and self.v.visible():
+                self.v.set_preview(self._draw(self.face))
+            self.v.root.after(1000 - datetime.now().microsecond // 1000, self._tick)
+        except Exception:
+            pass
+
+    def set_screen(self, mode):
+        self.screen = mode
+        if self.face:
+            self.v.set_screen(mode, self.face.has_aod)
+            self.v.set_preview(self._draw(self.face))
+
+    def _still(self, face):
+        try:
+            return face.render("main", datetime.now()) if face else None
+        except Exception:
+            return None
+
+    def _set_dials(self, res):
+        held = model.linked()
+        if held and not self.v.selected_address():
+            self.v.set_devices([held])
+        if res:
+            model.adopt_downloads(res["ids"])
+        self.v.set_dials(res, [model.dial_name(d) for d in res["ids"]] if res else None)
 
     def _busy(self, busy, status=None):
         self.busy = busy
@@ -117,8 +170,10 @@ class Controller:
 
     def refresh(self):
         def ok(res):
-            self.v.set_dials(res)
+            self._set_dials(res)
             if res:
+                if self.face is None and res["active"] is not None:
+                    self._show_dial(res["active"])
                 self.v.log(f"페이스 {len(res['ids'])}개", "ok")
                 name = self.v.selected_name()
                 self.v.set_status(f"연결됨 · {name}" if name else "연결됨")
@@ -131,36 +186,25 @@ class Controller:
         p = self.v.ask_open_file()
         if not p:
             return
-        self.file = p
+        try:
+            face = model.load_face(p)
+        except Exception as e:  # noqa: BLE001
+            self.v.log(f"열 수 없는 파일: {e}", "err")
+            self.v.warn("열 수 없는 파일", "CMF 워치페이스 .bin 파일이 아니거나 손상된 파일입니다.")
+            return
+        self.file, self.file_face = p, face
         self.v.set_file(p)
-        self.v.set_preview(None, "")
+        self._show(face, face.name)
 
-        async def _render():
-            return model.render_preview(p)
-
-        def cb(img, err):
-            def ui():
-                if err:
-                    self.v.log(f"미리보기 실패: {err}", "warn")
-                    self.v.set_preview(None, "미리보기 불가")
-                else:
-                    self.v.set_preview(img, os.path.basename(p))
-            self._post(ui)
-
-        self.worker.submit(_render(), cb)
+    def _show_dial(self, dial_id):
+        face, name = model.dial_face(dial_id), model.dial_name(dial_id)
+        self._show(face, name if face else f"{name} · 파일이 없어 미리보기 불가")
 
     def select_dial(self):
-        """슬롯 선택 시: 이 앱으로 설치해 캐시된 썸네일이 있으면 미리보기."""
-        if self.busy:
-            return
+        """슬롯 선택 시: 보관해 둔 파일이 있으면 그 페이스를 미리보기."""
         d = self.v.selected_dial()
-        if d is None:
-            return
-        img = model.cached_thumbnail(d)
-        if img is not None:
-            self.v.set_preview(img, f"0x{d:08x}")
-        else:
-            self.v.set_preview(None, "원본 없음")
+        if d is not None and not self.busy:
+            self._show_dial(d)
 
     def set_active(self):
         """선택한 슬롯의 페이스를 워치 화면에 표시한다."""
@@ -172,8 +216,9 @@ class Controller:
             return
 
         def ok(res):
-            self.v.set_dials(res)
-            self.v.log(f"표시 중: 0x{d:08x}", "ok")
+            self._set_dials(res)
+            self.v.log(f"표시 중: {model.dial_name(d)}", "ok")
+            self.v.set_status(f"표시 중 · {model.dial_name(d)}")
 
         self._run(model.set_active(self.v.selected_address(), d), ok, "페이스 바꾸는 중…")
 
@@ -190,10 +235,13 @@ class Controller:
             if d is None:
                 self.v.warn("슬롯 미선택", "덮어쓸 슬롯을 목록에서 고르세요.")
                 return
-            if not self.v.confirm("덮어쓰기", f"슬롯 {d} (0x{d:08x})을 덮어쓸까요?"):
+            if not self.v.confirm_replace(
+                    (model.dial_name(d), self._still(model.dial_face(d))),
+                    (self.file_face.name, self._still(self.file_face)), self._loss_note(d)):
                 return
             old_id = d
 
+        path = self.file
         self.v.set_progress(0)
 
         def progress(sent, total, pct):
@@ -203,14 +251,17 @@ class Controller:
             if res and res["code"] == 1:
                 self.v.set_progress(100)
                 self.v.log(f"설치됨: {res['name']}", "ok")
-                # 설치된 슬롯 미리보기용 썸네일 캐시(dial id ← 설치 결과)
-                model.cache_thumbnail(self.file, res["new_id"])
+                model.store_face(path, res["new_id"])
                 self.refresh()
             else:
                 self.v.log(f"설치 실패: {res}", "err")
 
-        self._run(model.install(self.v.selected_address(), self.file, old_id, progress),
+        self._run(model.install(self.v.selected_address(), path, old_id, progress),
                   ok, "설치 중…")
+
+    @staticmethod
+    def _loss_note(dial_id):
+        return "" if model.dial_face(dial_id) else "이 페이스는 파일이 없어, 지우면 이 앱에서 되돌릴 수 없습니다."
 
     def delete(self):
         if self.busy:
@@ -222,12 +273,13 @@ class Controller:
         if not self.file:
             self.v.warn("파일 필요", "전송 채움용 .bin 을 하나 선택하세요.")
             return
-        if not self.v.confirm("삭제", f"슬롯 {d} (0x{d:08x})을 삭제할까요?"):
+        name = model.dial_name(d)
+        if not self.v.confirm_delete((name, self._still(model.dial_face(d))), self._loss_note(d)):
             return
 
         def ok(res):
             if res and res["code"] == 1:
-                self.v.log(f"삭제됨: 슬롯 {d}", "ok")
+                self.v.log(f"삭제됨: {name}", "ok")
                 self.refresh()
             else:
                 self.v.log(f"삭제 실패: {res}", "err")
