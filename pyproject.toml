@@ -8,6 +8,7 @@ dependencies = [
   "cmf-watch-fwkit",
   "bleak>=3.0.2",
   "pycryptodome>=4.0.1",
+  "sv-ttk>=2.6.1",
 ]
 
 [project.scripts]

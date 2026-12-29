@@ -69,13 +69,19 @@ python -m uv run python tools/cmf_watch.py wf-delete --old-id <id>
 - [FMC 편집기](https://fmc.tools/editor)에서 디자인 → `.bin` 내보내기 → 위 `wf-flash`로 설치.
 - 기성 페이스는 [FMC 스토어](https://fmc.tools)에서 `.bin` 다운로드.
 
-### 2. 설치 GUI 폼 (완성됨)
-- `tools/install_gui.py` — 스캔→워치 선택→설치된 페이스·슬롯 표시→`.bin` 선택→[빈 칸에 설치]/[선택 슬롯 덮어쓰기]/[선택 슬롯 삭제]. 진행률·로그 포함.
+### 2. 설치 GUI 폼 (완성됨 — MVC + 모던 테마 + 미리보기)
+- 스캔→워치 선택→설치된 페이스·슬롯→`.bin` 선택→[빈 칸에 설치]/[선택 슬롯 덮어쓰기]/[선택 슬롯 삭제]. 진행률·로그·**.bin 미리보기** 포함.
 - 실행: `python -m uv run python tools/install_gui.py`  (또는 `handoff\cmf.ps1 gui`)
 - 자가점검(워치 없이 구성만): `python -m uv run python tools/install_gui.py --selftest`
-- 구조: BLE 로직은 전부 `cmf_watch_utils` 재사용, UI/스레드만 담당(관심사 분리). 느린 비동기 BLE는 워커 스레드의 asyncio 루프에서 돌리고 큐로 Tk에 결과 전달.
-- 참고: **디자인용** GUI는 [FMC 편집기](https://fmc.tools/editor)가 이미 충분하다. 이 GUI는 "**설치·관리**" 전용.
+- **구조(MVC)**: `tools/install_gui.py`는 런처일 뿐이고 실제 구현은 `gui/` 패키지.
+  - `gui/model.py` — BLE(기존 `cmf_watch_utils` 재사용) + 워치페이스 디코딩/미리보기(`fwkit.wfdl`). Tk 없음.
+  - `gui/view.py` — 위젯·스타일만. BLE 없음.
+  - `gui/controller.py` — 이벤트↔모델 연결 + 워커 스레드 asyncio 루프 + 큐(스레드 안전).
+  - `gui/theme.py` — 디자인 토큰 + 테마 적용.  `gui/app.py` — 조립·실행.
+- **디자인**: `getdesign.md`가 디자인 시스템(색·타이포·간격·컴포넌트)의 기준. 테마 프레임워크는 **sv-ttk**(다크, Win11 Fluent) — `pyproject.toml`에 의존성으로 추가됨(`uv sync`로 자동 설치). 없으면 기본 ttk로 폴백.
+- **미리보기 원리**: `.bin`의 전체화면 리소스 중 첫 불투명 레이어를 메인으로 렌더, 그 뒤 불투명 전체화면(=AOD)은 제외. `gui/model.render_preview()`.
 - 삭제는 전송 채움용으로 아무 `.bin`이나 선택해 두어야 동작(프로토콜 특성).
+- 참고: **디자인용** 편집기는 [FMC 편집기](https://fmc.tools/editor). 이 GUI는 "**설치·관리**" 전용.
 
 ### 3. 버튼/크라운으로 메뉴 이동·선택 (터치 대체) — 조사 필요, 신중
 솔직한 평가:
